@@ -120,8 +120,9 @@ h1 span{display:inline-block;width:.62em;height:.62em;border-radius:.16em;margin
   const GLYPH = ['●', '▲', '■', '◆', '★', '✚'], NAME = ['red', 'orange', 'green', 'blue', 'purple', 'pink'];
   const $ = id => document.getElementById(id);
   const SAVE = 'gate-shuffle-v1';
-  const save = Object.assign({ stars: {}, timer: true, sound: true }, JSON.parse(localStorage.getItem(SAVE) || '{}'));
-  const persist = () => localStorage.setItem(SAVE, JSON.stringify(save));
+  const save = { stars: {}, timer: true, sound: true };
+  try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE) || '{}')); } catch (e) { /* storage unavailable: play without saving */ }
+  const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch (e) { /* ignore */ } };
   const unlocked = () => { let n = 0; while (n < LEVELS.length && save.stars[n]) n++; return n; };
 
   // ---------- sound ----------

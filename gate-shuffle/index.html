@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#14172b">
+<title>Gate Shuffle</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{--bg:#14172b;--panel:#1e2240;--floor:#262b4f;--line:#323865;--text:#eef0ff;--dim:#9aa0c8;
+  --c0:#ff6b6b;--c1:#ffb84d;--c2:#4ecb8f;--c3:#4db8ff;--c4:#a78bfa;--c5:#ff7ac8;--cell:56px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;border:0;border-radius:14px;background:var(--panel);padding:12px 16px;cursor:pointer}
+button:active{transform:scale(.96)}
+button.primary{background:var(--c3);color:#0b1630;font-weight:700}
+.screen{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;padding:max(14px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom))}
+.screen.on{display:flex}
+
+/* Home */
+#home{overflow-y:auto}
+h1{font-size:40px;letter-spacing:-1px;margin:18px 0 2px}
+h1 span{display:inline-block;width:.62em;height:.62em;border-radius:.16em;margin-right:.12em}
+.sub{color:var(--dim);margin:0 0 16px;text-align:center;max-width:340px;line-height:1.4}
+.toggles{display:flex;gap:10px;margin:14px 0 18px}
+.toggles button{font-size:14px;padding:10px 14px}
+.toggles button[aria-pressed=false]{color:var(--dim)}
+#grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;width:100%;max-width:380px;padding-bottom:24px}
+#grid button{aspect-ratio:1;padding:0;font-weight:700;font-size:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+#grid button small{font-size:10px;color:var(--c1);letter-spacing:1px;height:12px}
+#grid button:disabled{opacity:.35;cursor:default}
+#grid button.next{outline:2px solid var(--c3)}
+
+/* Game */
+.bar{display:flex;align-items:center;justify-content:space-between;width:100%;max-width:460px;gap:10px}
+.bar .lvl{font-weight:700;font-size:20px}
+.bar .stat{color:var(--dim);font-size:14px;text-align:right;line-height:1.3}
+.bar .stat b{color:var(--text);font-size:18px;font-variant-numeric:tabular-nums}
+#time.low b{color:var(--c0)}
+#timebar{width:100%;max-width:460px;height:6px;border-radius:3px;background:var(--panel);margin-top:10px;overflow:hidden}
+#timebar i{display:block;height:100%;width:100%;background:var(--c2);transform-origin:left;transition:transform .25s linear}
+#tip{min-height:38px;margin:10px 0 0;color:var(--dim);font-size:14px;text-align:center;max-width:420px;line-height:1.35}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;width:100%}
+#wrap{position:relative;padding:20px;touch-action:none}
+#board{position:relative;width:calc(var(--cell)*var(--w));height:calc(var(--cell)*var(--h));background:var(--floor);border-radius:10px;
+  background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:var(--cell) var(--cell)}
+.wall{position:absolute;width:var(--cell);height:var(--cell);background:var(--bg);border-radius:8px;box-shadow:inset 0 0 0 3px var(--line)}
+.gate{position:absolute;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:10px;color:rgba(0,0,0,.55);animation:glow 1.8s ease-in-out infinite}
+.gate.flash{animation:flash .5s ease-in-out 4}
+@keyframes glow{50%{filter:brightness(1.3)}}
+@keyframes flash{50%{transform:scale(1.25);filter:brightness(1.6)}}
+.block{position:absolute;left:0;top:0;transition:transform .09s ease-out,opacity .28s;will-change:transform;touch-action:none;cursor:grab}
+.block.drag{z-index:5;filter:brightness(1.12)}
+.block.gone{opacity:0;pointer-events:none;transition:transform .28s ease-in,opacity .28s ease-in}
+.block.hint{animation:hint .7s ease-in-out infinite}
+@keyframes hint{50%{filter:brightness(1.5)}}
+.cell{position:absolute;width:var(--cell);height:var(--cell);background:var(--col);box-shadow:inset 0 -5px 0 rgba(0,0,0,.18),inset 0 3px 0 rgba(255,255,255,.22)}
+.cell .in{position:absolute;inset:24%;border-radius:22%;background:var(--col2);box-shadow:0 0 0 3px rgba(0,0,0,.2)}
+.cell .g{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:calc(var(--cell)*.36);color:rgba(0,0,0,.42)}
+.chip{position:absolute;min-width:20px;height:20px;border-radius:10px;background:rgba(10,14,34,.78);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px;z-index:2}
+.chip.axis{right:3px;bottom:6px}
+.chip.ice{right:3px;top:3px;background:#e8f6ff;color:#17507a}
+.block.frozen{cursor:not-allowed}
+.block.frozen .cell::after{content:"";position:absolute;inset:0;border-radius:inherit;background:repeating-linear-gradient(135deg,rgba(232,246,255,.78) 0 7px,rgba(190,225,250,.6) 7px 14px)}
+.ghost{position:absolute;width:var(--cell);height:var(--cell);border:3px dashed #fff;border-radius:10px;opacity:.75;pointer-events:none;z-index:6}
+.foot{display:flex;gap:10px;width:100%;max-width:460px;margin-top:10px}
+.foot button{flex:1;font-size:14px;padding:13px 4px}
+
+/* Overlays */
+#over{position:absolute;inset:0;background:rgba(10,12,28,.8);display:none;align-items:center;justify-content:center;padding:20px;z-index:20}
+#over.on{display:flex}
+#card{background:var(--panel);border-radius:22px;padding:26px 22px;width:100%;max-width:330px;text-align:center}
+#card h2{margin:0 0 6px;font-size:26px}
+#card p{color:var(--dim);margin:0 0 16px;line-height:1.4}
+#stars{font-size:40px;letter-spacing:6px;color:var(--c1);margin:4px 0 10px}
+#stars i{font-style:normal;color:var(--line)}
+#card .row{display:flex;gap:10px;flex-wrap:wrap}
+#card .row button{flex:1;min-width:120px}
+#toast{position:absolute;left:50%;bottom:92px;transform:translateX(-50%);background:#000c;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:30;max-width:86%;text-align:center}
+#toast.on{opacity:1}
+</style>
+</head>
+<body>
+<div id="home" class="screen on">
+  <h1><span style="background:var(--c0)"></span><span style="background:var(--c1)"></span><span style="background:var(--c3)"></span>Gate Shuffle</h1>
+  <p class="sub">Slide every block out through the gate of its own colour. No lives, no coins, no ads.</p>
+  <div class="toggles">
+    <button id="tTimer" aria-pressed="true">⏱ Timer on</button>
+    <button id="tSound" aria-pressed="true">🔊 Sound on</button>
+  </div>
+  <div id="grid"></div>
+</div>
+
+<div id="game" class="screen">
+  <div class="bar">
+    <div class="lvl" id="lvl">Level 1</div>
+    <div class="stat">Moves <b id="moves">0</b><br><span id="par">Best 0</span></div>
+    <div class="stat" id="time">Time<br><b id="clock">0:00</b></div>
+  </div>
+  <div id="timebar"><i></i></div>
+  <p id="tip"></p>
+  <div id="stage"><div id="wrap"><div id="board"></div></div></div>
+  <div class="foot">
+    <button id="bMenu">☰ Levels</button>
+    <button id="bUndo">↶ Undo</button>
+    <button id="bRestart">⟲ Restart</button>
+    <button id="bHint">💡 Hint</button>
+  </div>
+</div>
+
+<div id="over"><div id="card"></div></div>
+<div id="toast"></div>
+
+<script src="core.js"></script>
+<script src="levels.js"></script>
+<script>
+(function () {
+  const Core = GateCore, LEVELS = GateLevels;
+  const GLYPH = ['●', '▲', '■', '◆', '★', '✚'], NAME = ['red', 'orange', 'green', 'blue', 'purple', 'pink'];
+  const $ = id => document.getElementById(id);
+  const SAVE = 'gate-shuffle-v1';
+  const save = Object.assign({ stars: {}, timer: true, sound: true }, JSON.parse(localStorage.getItem(SAVE) || '{}'));
+  const persist = () => localStorage.setItem(SAVE, JSON.stringify(save));
+  const unlocked = () => { let n = 0; while (n < LEVELS.length && save.stars[n]) n++; return n; };
+
+  // ---------- sound ----------
+  let ac;
+  function beep(freq, dur, type, vol, when) {
+    if (!save.sound) return;
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      const t = ac.currentTime + (when || 0), o = ac.createOscillator(), g = ac.createGain();
+      o.type = type || 'sine'; o.frequency.value = freq;
+      g.gain.setValueAtTime(vol || 0.08, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
+    } catch (e) { /* no audio available */ }
+  }
+  const sfx = {
+    tick: () => beep(320, 0.04, 'triangle', 0.04),
+    exit: () => { beep(660, 0.12); beep(990, 0.16, 'sine', 0.07, 0.07); },
+    strip: () => beep(520, 0.14, 'square', 0.04),
+    win: () => [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.22, 'sine', 0.08, i * 0.1)),
+    fail: () => { beep(220, 0.25, 'sawtooth', 0.05); beep(165, 0.4, 'sawtooth', 0.05, 0.2); },
+  };
+
+  // ---------- home ----------
+  function showHome() {
+    stopTimer();
+    $('game').classList.remove('on'); $('over').classList.remove('on'); $('home').classList.add('on');
+    const open = unlocked(), grid = $('grid');
+    grid.innerHTML = '';
+    LEVELS.forEach((_, i) => {
+      const b = document.createElement('button'), s = save.stars[i] || 0;
+      b.innerHTML = `${i + 1}<small>${'★'.repeat(s)}</small>`;
+      b.disabled = i > open;
+      if (i === open) b.classList.add('next');
+      b.onclick = () => startLevel(i);
+      grid.appendChild(b);
+    });
+    $('tTimer').textContent = save.timer ? '⏱ Timer on' : '⏱ Timer off';
+    $('tTimer').setAttribute('aria-pressed', save.timer);
+    $('tSound').textContent = save.sound ? '🔊 Sound on' : '🔇 Sound off';
+    $('tSound').setAttribute('aria-pressed', save.sound);
+  }
+  $('tTimer').onclick = () => { save.timer = !save.timer; persist(); showHome(); };
+  $('tSound').onclick = () => { save.sound = !save.sound; persist(); showHome(); };
+
+  // ---------- game ----------
+  let G = null; // {index, level, state, history, moves, timeLeft, total, started, done, els}
+  let timerId = null, cell = 56;
+
+  const has = (lv, f) => lv.blocks.some(f);
+  const FEATURES = [
+    [lv => has(lv, b => b.ice), 'Striped blocks are frozen. The number shows how many gate passes will thaw them.'],
+    [lv => has(lv, b => b.colors.length > 1), 'A block with a centre has two colours. Its first gate peels the outside; then it needs the gate of its centre.'],
+    [lv => has(lv, b => b.axis), 'Blocks marked ↔ or ↕ only slide along that line.'],
+    [lv => lv.walls.length > 0, 'Dark squares are walls. Nothing slides through them.'],
+  ];
+  function tipFor(i) {
+    if (i === 0) return 'Drag the block into the gate that matches its colour and symbol.';
+    if (i === 1) return 'A block only fits a gate at least as wide as it is. The clock starts on your first move.';
+    for (const [test, text] of FEATURES) {
+      if (test(LEVELS[i]) && !LEVELS.slice(0, i).some(test)) return text;
+    }
+    return '';
+  }
+
+  function startLevel(i) {
+    const level = LEVELS[i], total = 20 + level.par * 7;
+    G = { index: i, level, state: Core.initState(level), history: [], moves: 0, timeLeft: total, total, started: false, done: false, els: [] };
+    $('home').classList.remove('on'); $('over').classList.remove('on'); $('game').classList.add('on');
+    $('lvl').textContent = 'Level ' + (i + 1);
+    $('par').textContent = 'Best ' + level.par;
+    $('tip').textContent = tipFor(i);
+    $('time').style.visibility = $('timebar').style.visibility = save.timer ? 'visible' : 'hidden';
+    stopTimer();
+    render();
+    hud();
+  }
+
+  function fit() {
+    const lv = G.level, st = $('stage').getBoundingClientRect();
+    cell = Math.max(28, Math.floor(Math.min((st.width - 44) / lv.w, (st.height - 44) / lv.h, 72)));
+    const r = document.documentElement.style;
+    r.setProperty('--cell', cell + 'px'); r.setProperty('--w', lv.w); r.setProperty('--h', lv.h);
+  }
+
+  function radius(cells, dx, dy) {
+    const hasCell = (x, y) => cells.some(c => c[0] === x && c[1] === y);
+    const r = (a, b) => (!hasCell(dx + a, dy) && !hasCell(dx, dy + b) ? '12px' : '0');
+    return `${r(-1, -1)} ${r(1, -1)} ${r(1, 1)} ${r(-1, 1)}`;
+  }
+
+  function render() {
+    fit();
+    const lv = G.level, s = G.state, board = $('board'), wrap = $('wrap');
+    board.innerHTML = '';
+    wrap.querySelectorAll('.gate').forEach(e => e.remove());
+    for (const [x, y] of lv.walls) {
+      const d = document.createElement('div');
+      d.className = 'wall'; d.style.left = x * cell + 'px'; d.style.top = y * cell + 'px';
+      board.appendChild(d);
+    }
+    const T = 14, P = 20; // gate thickness, wrap padding
+    lv.gates.forEach((g, gi) => {
+      const d = document.createElement('div'), horiz = g.side === 'L' || g.side === 'R';
+      d.className = 'gate'; d.dataset.gate = gi; d.textContent = GLYPH[g.color];
+      d.style.background = `var(--c${g.color})`;
+      const along = P + g.at * cell + 3 + 'px', len = g.len * cell - 6 + 'px';
+      if (horiz) { d.style.top = along; d.style.height = len; d.style.width = T + 'px'; d.style[g.side === 'L' ? 'left' : 'right'] = P - T - 2 + 'px'; }
+      else { d.style.left = along; d.style.width = len; d.style.height = T + 'px'; d.style[g.side === 'U' ? 'top' : 'bottom'] = P - T - 2 + 'px'; }
+      wrap.appendChild(d);
+    });
+    G.els = lv.blocks.map((b, i) => {
+      if (s.out[i]) return null;
+      const el = document.createElement('div');
+      el.className = 'block'; el.dataset.i = i;
+      b.cells.forEach(([dx, dy], ci) => {
+        const c = document.createElement('div');
+        c.className = 'cell'; c.style.left = dx * cell + 'px'; c.style.top = dy * cell + 'px';
+        c.style.borderRadius = radius(b.cells, dx, dy);
+        // Outline the outer edges so neighbouring blocks of one colour stay distinct.
+        for (const [side, ax, ay] of [['Left', -1, 0], ['Right', 1, 0], ['Top', 0, -1], ['Bottom', 0, 1]]) {
+          if (!b.cells.some(o => o[0] === dx + ax && o[1] === dy + ay)) c.style['border' + side] = '2px solid rgba(8,10,30,.45)';
+        }
+        if (ci === 0) c.innerHTML = '<div class="g"></div>';
+        el.appendChild(c);
+      });
+      el.addEventListener('pointerdown', onDown);
+      board.appendChild(el);
+      return el;
+    });
+    lv.blocks.forEach((_, i) => paint(i));
+  }
+
+  // Refresh one block's position, colours and badges from the state.
+  function paint(i) {
+    const el = G.els[i]; if (!el) return;
+    const b = G.level.blocks[i], s = G.state, col = b.colors[s.layer[i]], inner = b.colors[s.layer[i] + 1];
+    el.style.transform = `translate(${s.pos[i][0] * cell}px,${s.pos[i][1] * cell}px)`;
+    el.style.setProperty('--col', `var(--c${col})`);
+    el.querySelectorAll('.in,.chip').forEach(e => e.remove());
+    el.querySelector('.g').textContent = inner === undefined ? GLYPH[col] : '';
+    if (inner !== undefined) {
+      el.style.setProperty('--col2', `var(--c${inner})`);
+      el.querySelectorAll('.cell').forEach(c => { const d = document.createElement('div'); d.className = 'in'; c.appendChild(d); });
+    }
+    const first = el.querySelector('.cell'), isFrozen = Core.frozen(G.level, s, i);
+    el.classList.toggle('frozen', isFrozen);
+    if (b.axis) first.insertAdjacentHTML('beforeend', `<div class="chip axis">${b.axis === 'h' ? '↔' : '↕'}</div>`);
+    if (isFrozen) first.insertAdjacentHTML('beforeend', `<div class="chip ice">${b.ice - s.exits}</div>`);
+  }
+
+  function hud() {
+    $('moves').textContent = G.moves;
+    const t = Math.max(0, Math.ceil(G.timeLeft));
+    $('clock').textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+    $('time').classList.toggle('low', t <= 10);
+    $('timebar').firstElementChild.style.transform = `scaleX(${Math.max(0, G.timeLeft / G.total)})`;
+  }
+
+  function startTimer() {
+    if (G.started || !save.timer) return;
+    G.started = true;
+    let last = performance.now();
+    timerId = setInterval(() => {
+      const now = performance.now();
+      G.timeLeft -= (now - last) / 1000; last = now;
+      hud();
+      if (G.timeLeft <= 0) lose();
+    }, 250);
+  }
+  function stopTimer() { clearInterval(timerId); timerId = null; }
+
+  // ---------- dragging ----------
+  let drag = null;
+  function clearHint() {
+    document.querySelectorAll('.ghost').forEach(e => e.remove());
+    document.querySelectorAll('.hint,.flash').forEach(e => e.classList.remove('hint', 'flash'));
+  }
+  function onDown(e) {
+    if (G.done || drag) return;
+    const i = +e.currentTarget.dataset.i;
+    if (Core.frozen(G.level, G.state, i)) { toast(`Frozen: ${G.level.blocks[i].ice - G.state.exits} more gate pass${G.level.blocks[i].ice - G.state.exits === 1 ? '' : 'es'} to thaw`); return; }
+    clearHint();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    e.currentTarget.classList.add('drag');
+    drag = { i, id: e.pointerId, px: e.clientX, py: e.clientY, ox: G.state.pos[i][0], oy: G.state.pos[i][1], before: Core.cloneState(G.state), el: e.currentTarget };
+    e.currentTarget.addEventListener('pointermove', onMove);
+    e.currentTarget.addEventListener('pointerup', onUp);
+    e.currentTarget.addEventListener('pointercancel', onUp);
+  }
+  function onMove(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const i = drag.i, s = G.state;
+    const tx = drag.ox + Math.round((e.clientX - drag.px) / cell), ty = drag.oy + Math.round((e.clientY - drag.py) / cell);
+    for (let guard = 0; guard < 24 && drag; guard++) {
+      const dx = tx - s.pos[i][0], dy = ty - s.pos[i][1];
+      if (!dx && !dy) break;
+      const hx = dx < 0 ? 'L' : 'R', vy = dy < 0 ? 'U' : 'D';
+      const order = Math.abs(dx) >= Math.abs(dy) ? [dx && hx, dy && vy] : [dy && vy, dx && hx];
+      let moved = false;
+      for (const d of order) {
+        if (!d) continue;
+        if (step(i, d)) { moved = true; break; }
+      }
+      if (!moved) break;
+    }
+  }
+  // Push block i one cell. Returns true if anything happened.
+  function step(i, d) {
+    const lv = G.level, s = G.state;
+    let r = Core.attempt(lv, s, Core.occupancy(lv, s), i, d);
+    if (r === 'none') return false;
+    startTimer();
+    if (r === 'move') {
+      Core.apply(lv, s, i, d, r);
+      paint(i); sfx.tick();
+      // Sliding up against a matching gate carries the block straight through it.
+      r = Core.attempt(lv, s, Core.occupancy(lv, s), i, d);
+      if (r === 'move' || r === 'none') return true;
+    }
+    Core.apply(lv, s, i, d, r);
+    const el = G.els[i];
+    if (r === 'exit') {
+      const [vx, vy] = Core.DIRS[d];
+      el.classList.add('gone');
+      el.style.transform = `translate(${(s.pos[i][0] + vx * 2) * cell}px,${(s.pos[i][1] + vy * 2) * cell}px) scale(.7)`;
+      setTimeout(() => el.remove(), 320);
+      G.els[i] = null;
+      sfx.exit();
+    } else sfx.strip();
+    if (navigator.vibrate) navigator.vibrate(18);
+    lv.blocks.forEach((_, j) => paint(j)); // thaw counters and colours
+    endDrag();
+    return true;
+  }
+  function onUp(e) { if (drag && e.pointerId === drag.id) endDrag(); }
+  function endDrag() {
+    if (!drag) return;
+    const d = drag; drag = null;
+    d.el.classList.remove('drag');
+    d.el.removeEventListener('pointermove', onMove);
+    d.el.removeEventListener('pointerup', onUp);
+    d.el.removeEventListener('pointercancel', onUp);
+    if (Core.key(G.level, d.before) !== Core.key(G.level, G.state)) {
+      G.history.push(d.before); G.moves++; hud();
+      if (Core.solved(G.state)) win();
+    }
+  }
+
+  // ---------- buttons ----------
+  $('bMenu').onclick = showHome;
+  $('bRestart').onclick = () => startLevel(G.index);
+  $('bUndo').onclick = () => {
+    if (G.done || !G.history.length) return;
+    clearHint();
+    G.state = G.history.pop(); G.moves = Math.max(0, G.moves - 1);
+    render(); hud();
+  };
+  $('bHint').onclick = () => {
+    if (G.done) return;
+    clearHint();
+    const sol = Core.solve(G.level, G.state, 25000);
+    if (!sol || !sol.length) { toast("Couldn't work out a hint from here. Try Undo or Restart."); return; }
+    const m = sol[0], b = G.level.blocks[m.block], board = $('board');
+    G.els[m.block].classList.add('hint');
+    for (const [dx, dy] of b.cells) {
+      const g = document.createElement('div');
+      g.className = 'ghost'; g.style.left = (m.to[0] + dx) * cell + 'px'; g.style.top = (m.to[1] + dy) * cell + 'px';
+      board.appendChild(g);
+    }
+    const colour = NAME[Core.color(G.level, G.state, m.block)];
+    if (m.end === 'move') toast(`Slide the ${colour} block to the outline.`);
+    else {
+      const gi = G.level.gates.findIndex(g => g.side === m.dir && g.color === Core.color(G.level, G.state, m.block));
+      const gate = document.querySelector(`.gate[data-gate="${gi}"]`);
+      if (gate) gate.classList.add('flash');
+      toast(`Slide the ${colour} block to the outline, then into its gate.`);
+    }
+  };
+
+  // ---------- end of level ----------
+  function card(html) { $('card').innerHTML = html; $('over').classList.add('on'); }
+  function win() {
+    G.done = true; stopTimer(); sfx.win();
+    const par = G.level.par, stars = G.moves <= par + 1 ? 3 : G.moves <= Math.ceil(par * 1.5) + 1 ? 2 : 1;
+    save.stars[G.index] = Math.max(save.stars[G.index] || 0, stars); persist();
+    const last = G.index === LEVELS.length - 1, game = G;
+    setTimeout(() => {
+      if (G !== game) return; // the player already moved on
+      card(`<h2>${last ? 'All clear!' : 'Cleared!'}</h2><div id="stars">${'★'.repeat(stars)}<i>${'★'.repeat(3 - stars)}</i></div>
+        <p>${G.moves} moves. The fewest possible is ${par}.${last ? ' That was the last level.' : ''}</p>
+        <div class="row"><button id="oAgain">Replay</button>${last ? '<button class="primary" id="oMenu">Levels</button>' : '<button class="primary" id="oNext">Next level</button>'}</div>`);
+      $('oAgain').onclick = () => startLevel(G.index);
+      if (last) $('oMenu').onclick = showHome; else $('oNext').onclick = () => startLevel(G.index + 1);
+    }, 380);
+  }
+  function lose() {
+    if (G.done) return;
+    G.done = true; stopTimer(); endDrag(); sfx.fail();
+    card(`<h2>Out of time</h2><p>Nothing is lost. Try again, or switch the timer off and take as long as you like.</p>
+      <div class="row"><button id="oOff">Timer off</button><button class="primary" id="oAgain">Try again</button></div>`);
+    $('oAgain').onclick = () => startLevel(G.index);
+    $('oOff').onclick = () => { save.timer = false; persist(); startLevel(G.index); };
+  }
+
+  let toastId;
+  function toast(msg) {
+    const t = $('toast'); t.textContent = msg; t.classList.add('on');
+    clearTimeout(toastId); toastId = setTimeout(() => t.classList.remove('on'), 2600);
+  }
+
+  addEventListener('resize', () => { if (G && $('game').classList.contains('on')) render(); });
+  document.addEventListener('contextmenu', e => e.preventDefault());
+  window.GateShuffle = { startLevel, get game() { return G; } }; // handy for testing from the console
+  showHome();
+})();
+</script>
+</body>
+</html>

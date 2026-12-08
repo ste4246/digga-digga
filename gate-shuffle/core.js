@@ -77,7 +77,7 @@
   function key(level, s) {
     let k = '';
     for (let i = 0; i < s.pos.length; i++) {
-      k += s.out[i] ? '~' : String.fromCharCode(40 + s.pos[i][1] * level.w + s.pos[i][0], 48 + s.layer[i]);
+      k += s.out[i] ? '~' : String.fromCharCode(200 + s.pos[i][1] * level.w + s.pos[i][0], 48 + s.layer[i]);
     }
     return k;
   }
@@ -114,34 +114,44 @@
     return res;
   }
 
-  // Fewest drags from state s to a cleared board. Returns a list of moves, or null (unsolvable / over cap).
-  function solve(level, s, cap) {
-    cap = cap || 100000;
+  // Searches for a short list of drags that clears the board from state s. Returns the moves, or null
+  // (unsolvable, or more than cap states visited). weight 1 gives the fewest drags; higher values
+  // search much faster and return a solution that may be a little longer.
+  function solve(level, s, cap, weight) {
+    cap = cap || 100000; weight = weight || 1;
     if (solved(s)) return [];
-    const prev = new Map([[key(level, s), null]]);
-    let frontier = [s];
-    while (frontier.length) {
-      const next = [];
-      for (const cur of frontier) {
+    const left = st => { let n = 0; for (let i = 0; i < st.out.length; i++) if (!st.out[i]) n += level.blocks[i].colors.length - st.layer[i]; return n; };
+    const best = new Map([[key(level, s), { g: 0, from: null, move: null }]]);
+    const buckets = [];
+    const push = (st, g) => { const f = g + weight * left(st); (buckets[f] = buckets[f] || []).push({ st, g }); };
+    push(s, 0);
+    for (let f = 0; f < buckets.length; f++) {
+      const bucket = buckets[f];
+      while (bucket && bucket.length) {
+        const { st: cur, g } = bucket.pop();
+        let low = f;
         const ck = key(level, cur);
+        if (best.get(ck).g < g) continue;
+        if (solved(cur)) {
+          const moves = [];
+          for (let e = best.get(ck); e.move; e = best.get(e.from)) moves.unshift(e.move);
+          return moves;
+        }
         // Leaving through a gate never hurts, so when a block can leave, that is the only move worth trying.
         let succ = successors(level, cur);
         const leave = succ.find(x => x.move.end === 'exit');
         if (leave) succ = [leave];
         for (const { state, move } of succ) {
-          const k = key(level, state);
-          if (prev.has(k)) continue;
-          prev.set(k, { from: ck, move });
-          if (solved(state)) {
-            const moves = [];
-            for (let e = prev.get(k); e; e = prev.get(e.from)) moves.unshift(e.move);
-            return moves;
-          }
-          if (prev.size > cap) return null;
-          next.push(state);
+          const k = key(level, state), old = best.get(k);
+          if (old && old.g <= g + 1) continue;
+          best.set(k, { g: g + 1, from: ck, move });
+          if (best.size > cap) return null;
+          const nf = g + 1 + weight * left(state);
+          (buckets[nf] = buckets[nf] || []).push({ st: state, g: g + 1 });
+          if (nf < low) low = nf;
         }
+        if (low < f) { f = low - 1; break; } // a weighted search can step back to a more promising bucket
       }
-      frontier = next;
     }
     return null;
   }

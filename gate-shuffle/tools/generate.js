@@ -1,7 +1,7 @@
 // Builds levels.js by playing the game backwards: blocks are fed in through their gates onto an empty
 // board and shuffled about, so every level has a solution by construction. A forward solve then
 // measures how much shuffling a level really needs, and the most demanding candidates are kept.
-// Run: for i in 0 1 2 3 4 5; do ONLY=$i node tools/generate.js; done; node tools/generate.js
+// Run: seq 0 12 | xargs -P4 -I{} env ONLY={} node tools/generate.js; node tools/generate.js
 const fs = require('fs'), path = require('path');
 const Core = require('../core.js');
 
@@ -135,15 +135,28 @@ function build(t) {
   return level;
 }
 
-// Size and feature mix per band of levels. Later bands are bigger, fuller and use more mechanics.
-const TIERS = [
-  { n: 8, w: 6, h: 7, colors: 4, fill: 0.62, walls: 1, gateLens: [2, 2, 3], minCells: 2, shuffle: 2, layer: 0, axis: 0, ice: 0, minBlocks: 6 },
-  { n: 16, w: 7, h: 8, colors: 5, fill: 0.68, walls: 2, gateLens: [1, 2, 2, 3], minCells: 2, shuffle: 3, layer: 0, axis: 0.3, ice: 0, minBlocks: 9 },
-  { n: 24, w: 7, h: 9, colors: 6, fill: 0.72, walls: 3, gateLens: [1, 2, 2, 3], minCells: 2, shuffle: 3, layer: 0.06, axis: 0.3, ice: 0, minBlocks: 11 },
-  { n: 30, w: 8, h: 9, colors: 6, fill: 0.74, walls: 3, gateLens: [1, 2, 2, 3], minCells: 2, shuffle: 4, layer: 0.06, axis: 0.3, ice: 0.12, minBlocks: 13 },
-  { n: 36, w: 8, h: 10, colors: 7, fill: 0.76, walls: 4, gateLens: [1, 2, 2, 3], minCells: 2, shuffle: 4, layer: 0.07, axis: 0.3, ice: 0.14, minBlocks: 15 },
-  { n: 36, w: 9, h: 11, colors: 8, fill: 0.76, walls: 5, gateLens: [1, 2, 2, 3], minCells: 2, shuffle: 4, layer: 0.07, axis: 0.3, ice: 0.14, minBlocks: 18 },
+// One band of levels per board size. Boards grow a step at a time and each band asks for a little more
+// rearranging (lo..hi extra drags across the band) than the one before; mechanics arrive gradually.
+const BANDS = [
+  // w, h, levels, colours, fill, walls, layer, axis, ice, lo, hi
+  [5, 5, 4, 3, 0.45, 0, 0, 0, 0, 0, 1],
+  [5, 6, 5, 3, 0.5, 1, 0, 0, 0, 1, 2],
+  [6, 6, 6, 4, 0.55, 1, 0, 0.25, 0, 1, 3],
+  [6, 7, 8, 4, 0.6, 2, 0, 0.3, 0, 2, 4],
+  [7, 7, 10, 5, 0.64, 2, 0.05, 0.3, 0, 3, 6],
+  [7, 8, 12, 5, 0.67, 2, 0.06, 0.3, 0, 4, 8],
+  [7, 9, 12, 6, 0.7, 3, 0.06, 0.3, 0.1, 5, 9],
+  [8, 9, 14, 6, 0.72, 3, 0.06, 0.3, 0.12, 6, 11],
+  [8, 10, 16, 7, 0.74, 4, 0.07, 0.3, 0.14, 7, 12],
+  [9, 10, 16, 7, 0.75, 4, 0.07, 0.3, 0.14, 8, 13],
+  [9, 11, 16, 8, 0.76, 5, 0.07, 0.3, 0.14, 9, 14],
+  [10, 11, 16, 8, 0.76, 5, 0.07, 0.3, 0.14, 10, 15],
+  [10, 12, 16, 8, 0.76, 6, 0.07, 0.3, 0.14, 11, 17],
 ];
+const TIERS = BANDS.map(([w, h, n, colors, fill, walls, layer, axis, ice, lo, hi]) => ({
+  w, h, n, colors, fill, walls, layer, axis, ice, lo, hi,
+  gateLens: w < 7 ? [2, 2, 3] : [1, 2, 2, 3], minCells: 2, shuffle: w < 7 ? 2 : 4, minBlocks: Math.floor(w * h * fill / 3.4),
+}));
 
 // Two fixed openers that teach the rules.
 const levels = [
@@ -155,7 +168,7 @@ for (const lv of levels) lv.par = Core.solve(lv, Core.initState(lv)).length;
 
 // How many drags beyond one per gate pass the solver needs: the rearranging a level demands.
 function score(lv) {
-  const sol = Core.solve(lv, Core.initState(lv), 30000, 2);
+  const sol = Core.solve(lv, Core.initState(lv), 30000, lv.w * lv.h <= 49 ? 1 : 2);
   if (!sol) return -1;
   return sol.length - lv.blocks.reduce((n, b) => n + b.colors.length, 0);
 }
@@ -192,14 +205,15 @@ function mutate(src) {
   return lv;
 }
 
-function climb(lv, ms) {
+// Tangle a level until it needs at least `want` rearranging drags (or time runs out).
+function climb(lv, ms, want) {
   let cur = lv, best = score(lv);
   const t0 = Date.now();
-  while (Date.now() - t0 < ms) {
+  while (best < want && Date.now() - t0 < ms) {
     const m = mutate(cur);
     if (!m) continue;
     const sc = score(m);
-    if (sc >= best) { cur = m; best = sc; }
+    if (sc >= best && sc <= want + 2) { cur = m; best = sc; }
   }
   return cur;
 }
@@ -211,22 +225,27 @@ if (process.env.ONLY !== undefined) {
   // Worker: build one tier and save it.
   const idx = +process.env.ONLY, t = TIERS[idx], pool = [];
   seed += idx * 7919;
-  while (pool.length < t.n * 3) {
+  while (pool.length < t.n * 4) {
     const lv = build(t);
     if (!lv) continue;
     delete lv.events;
     lv.s = score(lv);
     if (lv.s >= 0) pool.push(lv);
   }
-  pool.sort((a, b) => b.s - a.s);
-  const chosen = pool.slice(0, t.n).map(lv => {
+  const chosen = [];
+  for (let k = 0; k < t.n; k++) {
+    // Start from the candidate nearest this slot's target, then toughen it if it falls short.
+    const want = Math.round(t.lo + (t.hi - t.lo) * (t.n > 1 ? k / (t.n - 1) : 1));
+    pool.sort((a, b) => Math.abs(a.s - want) - Math.abs(b.s - want) || a.s - b.s);
+    let lv = pool.shift();
     delete lv.s;
-    lv = climb(lv, SEC * 1000 * t.w * t.h / 80);
+    lv = climb(lv, SEC * 1000 * t.w * t.h / 80, want);
     const quick = Core.solve(lv, Core.initState(lv), 30000, 2), exact = Core.solve(lv, Core.initState(lv), 60000, 1);
     lv.par = exact ? exact.length : quick.length;
     lv.extra = lv.par - lv.blocks.reduce((n, b) => n + b.colors.length, 0);
-    return lv;
-  }).sort((a, b) => a.extra - b.extra);
+    chosen.push(lv);
+  }
+  chosen.sort((a, b) => a.extra - b.extra);
   console.log(`${t.w}x${t.h}: blocks ${chosen.map(c => c.blocks.length).join(',')}; rearranging drags ${chosen.map(c => c.extra).join(',')}`);
   chosen.forEach(c => delete c.extra);
   fs.mkdirSync(path.dirname(partFile(idx)), { recursive: true });
